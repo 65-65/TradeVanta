@@ -1,0 +1,16 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve(__dirname, '..');
+const schema = fs.readFileSync(path.join(root,'prisma/schema.prisma'),'utf8');
+const controller = fs.readFileSync(path.join(root,'src/intelligence/intelligence.controller.ts'),'utf8');
+const app = fs.readFileSync(path.join(root,'src/app.module.ts'),'utf8');
+const preview = fs.readFileSync(path.join(root,'..','TradeVanta_Release_0.2.7_Preview.html'),'utf8');
+test('all intelligence persistence models exist',()=>{for(const m of ['IntelligenceSource','IntelligenceArticle','EconomicEvent','IntelligenceModel','IntelligenceReview'])assert.match(schema,new RegExp('model '+m+'\\s*\\{'));});
+test('admin intelligence controller is permission protected',()=>{assert.match(controller,/Controller\('admin\/intelligence'\).*PermissionsGuard/);assert.match(controller,/RequirePermissions\('admin\.intelligence\.manage'\)/);});
+test('subscriber news and calendar are entitlement gated',()=>{assert.match(controller,/hasEntitlement\(user\.sub,'news'\)/);});
+test('subscriber article endpoint exposes published records only',()=>{assert.match(controller,/status:'PUBLISHED'/);});
+test('application imports intelligence module',()=>assert.match(app,/IntelligenceModule/));
+test('preview has live intelligence administration views',()=>{for(const f of ['tvIntelPage','tvIntelLoad','tvIntelSaveSource','tvIntelSaveArticle','tvIntelSaveEvent','tvIntelSaveModel','tvIntelSaveReview'])assert.ok(preview.includes(f),f)});
+test('preview preserves original release navigation labels',()=>{for(const f of ['VantaNews Administration','VantaPredict & AI Coach','Intelligence QA Review'])assert.ok(preview.includes(f),f)});

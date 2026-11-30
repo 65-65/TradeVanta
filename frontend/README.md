@@ -1,0 +1,1 @@
+Install on a network-enabled machine: npm install, then npm run build. This is an initial scaffold, not the full subscriber/admin UI integration. Reconcile with the approved 0.3.0 visual baseline before replacing any UI.

@@ -1,0 +1,190 @@
+TAP version 13
+# Subtest: broker and trade provenance models exist
+ok 1 - broker and trade provenance models exist
+  ---
+  duration_ms: 3.397629
+  type: 'test'
+  ...
+# Subtest: broker credentials are encrypted and omitted from responses
+ok 2 - broker credentials are encrypted and omitted from responses
+  ---
+  duration_ms: 0.37319
+  type: 'test'
+  ...
+# Subtest: subscriber queries are user scoped and entitlement gated
+ok 3 - subscriber queries are user scoped and entitlement gated
+  ---
+  duration_ms: 0.19165
+  type: 'test'
+  ...
+# Subtest: manual trades are explicitly labelled MANUAL
+ok 4 - manual trades are explicitly labelled MANUAL
+  ---
+  duration_ms: 0.162488
+  type: 'test'
+  ...
+# Subtest: performance reports distinguish provenance
+ok 5 - performance reports distinguish provenance
+  ---
+  duration_ms: 1.399342
+  type: 'test'
+  ...
+# Subtest: unverified broker integration cannot be marked available or connected by admin
+ok 6 - unverified broker integration cannot be marked available or connected by admin
+  ---
+  duration_ms: 0.330547
+  type: 'test'
+  ...
+# Subtest: application imports broker module
+ok 7 - application imports broker module
+  ---
+  duration_ms: 0.175363
+  type: 'test'
+  ...
+# Subtest: preview includes live broker and performance workflows
+ok 8 - preview includes live broker and performance workflows
+  ---
+  duration_ms: 0.323748
+  type: 'test'
+  ...
+# Subtest: all intelligence persistence models exist
+ok 9 - all intelligence persistence models exist
+  ---
+  duration_ms: 1.284327
+  type: 'test'
+  ...
+# Subtest: admin intelligence controller is permission protected
+ok 10 - admin intelligence controller is permission protected
+  ---
+  duration_ms: 0.264164
+  type: 'test'
+  ...
+# Subtest: subscriber news and calendar are entitlement gated
+ok 11 - subscriber news and calendar are entitlement gated
+  ---
+  duration_ms: 0.107535
+  type: 'test'
+  ...
+# Subtest: subscriber article endpoint exposes published records only
+ok 12 - subscriber article endpoint exposes published records only
+  ---
+  duration_ms: 0.130789
+  type: 'test'
+  ...
+# Subtest: application imports intelligence module
+ok 13 - application imports intelligence module
+  ---
+  duration_ms: 0.382481
+  type: 'test'
+  ...
+# Subtest: preview has live intelligence administration views
+ok 14 - preview has live intelligence administration views
+  ---
+  duration_ms: 1.665565
+  type: 'test'
+  ...
+# Subtest: preview preserves original release navigation labels
+ok 15 - preview preserves original release navigation labels
+  ---
+  duration_ms: 0.272531
+  type: 'test'
+  ...
+# Subtest: marketing templates enforce explicit opt-in and unsubscribe suppression
+ok 16 - marketing templates enforce explicit opt-in and unsubscribe suppression
+  ---
+  duration_ms: 1.290266
+  type: 'test'
+  ...
+# Subtest: campaign audience is rechecked at send time and deduplicated
+ok 17 - campaign audience is rechecked at send time and deduplicated
+  ---
+  duration_ms: 0.201568
+  type: 'test'
+  ...
+# Subtest: sender verification uses a DNS TXT challenge and provider secret stays server-side
+ok 18 - sender verification uses a DNS TXT challenge and provider secret stays server-side
+  ---
+  duration_ms: 0.892397
+  type: 'test'
+  ...
+# Subtest: automation execution is persisted, deduplicated, retried and dead-lettered
+ok 19 - automation execution is persisted, deduplicated, retried and dead-lettered
+  ---
+  duration_ms: 0.3679
+  type: 'test'
+  ...
+# Subtest: workflow triggers and actions are constrained to supported types
+ok 20 - workflow triggers and actions are constrained to supported types
+  ---
+  duration_ms: 0.316235
+  type: 'test'
+  ...
+# Subtest: all five public website pages have complete default content
+ok 21 - all five public website pages have complete default content
+  ---
+  duration_ms: 1.174853
+  type: 'test'
+  ...
+# Subtest: public pages are readable without the subscriber authentication guard
+ok 22 - public pages are readable without the subscriber authentication guard
+  ---
+  duration_ms: 0.524887
+  type: 'test'
+  ...
+# Subtest: admin page editing is permission protected, validated and audited
+ok 23 - admin page editing is permission protected, validated and audited
+  ---
+  duration_ms: 0.367752
+  type: 'test'
+  ...
+# Subtest: public footer and admin console expose all five editable pages
+ok 24 - public footer and admin console expose all five editable pages
+  ---
+  duration_ms: 2.062506
+  type: 'test'
+  ...
+# Subtest: seven-day grace retains paid access before the cutoff
+ok 25 - seven-day grace retains paid access before the cutoff
+  ---
+  duration_ms: 0.926922
+  type: 'test'
+  ...
+# Subtest: seven-day grace ends exactly at the seven-day cutoff
+ok 26 - seven-day grace ends exactly at the seven-day cutoff
+  ---
+  duration_ms: 0.172725
+  type: 'test'
+  ...
+# Subtest: active subscription without renewal expires at paid-through date
+ok 27 - active subscription without renewal expires at paid-through date
+  ---
+  duration_ms: 0.192679
+  type: 'test'
+  ...
+# Subtest: failed-renewal grace is applied only to PAST_DUE subscriptions
+ok 28 - failed-renewal grace is applied only to PAST_DUE subscriptions
+  ---
+  duration_ms: 0.274511
+  type: 'test'
+  ...
+# Subtest: expired subscriptions fall back to the explicit FREE entitlement plan
+ok 29 - expired subscriptions fall back to the explicit FREE entitlement plan
+  ---
+  duration_ms: 0.164083
+  type: 'test'
+  ...
+# Subtest: trial and scheduled cancellation expiry are automated
+ok 30 - trial and scheduled cancellation expiry are automated
+  ---
+  duration_ms: 0.142581
+  type: 'test'
+  ...
+1..30
+# tests 30
+# suites 0
+# pass 30
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 336.596918
