@@ -1,0 +1,1 @@
+export const MAILBOX_PROVIDER = Symbol('MAILBOX_PROVIDER');

@@ -1,6 +1,7 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { JwtAuthGuard } from '../common/jwt-auth.guard';
+import { LegalAcceptanceGuard } from '../legal/legal.guards';
 import { PermissionsGuard, RequirePermissions } from '../common/permissions.guard';
 import { CurrentUser } from '../common/current-user.decorator';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
@@ -26,7 +27,7 @@ export class IntelligenceAdminController {
  private async audit(actor:string,action:string,resource:string,id:string,metadata?:any){await this.prisma.auditLog.create({data:{actorUserId:actor,action,resource,resourceId:id,metadata:metadata||undefined}})}
 }
 
-@Controller('intelligence') @UseGuards(JwtAuthGuard)
+@Controller('intelligence') @UseGuards(JwtAuthGuard, LegalAcceptanceGuard)
 export class IntelligenceSubscriberController {
  constructor(private prisma:PrismaService, private entitlements:SubscriptionsService){}
  @Get('news') async news(@CurrentUser() user:any,@Query('category') category?:string){if(!(await this.entitlements.hasEntitlement(user.sub,'news')))throw new ForbiddenException('Your subscription does not include VantaNews access');return this.prisma.intelligenceArticle.findMany({where:{status:'PUBLISHED',...(category?{category}:{})},include:{source:{select:{name:true,domain:true}}},orderBy:[{publishedAt:'desc'}],take:100})}

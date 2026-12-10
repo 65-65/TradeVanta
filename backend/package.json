@@ -14,13 +14,14 @@
     "prisma:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "typecheck": "tsc --noEmit",
-    "admin:promote": "tsx scripts/promote-admin.ts",
     "test:lifecycle": "node --test test/subscription-lifecycle.test.cjs",
     "test:mail-automation": "node --test test/mail-automation.test.cjs",
     "test:intelligence": "node --test test/intelligence-contract.test.cjs",
     "test:brokers": "node --test test/brokers-performance.test.cjs",
     "test:all": "node --test test/*.test.cjs",
-    "production:preflight": "node scripts/production-preflight.cjs"
+    "production:preflight": "node scripts/production-preflight.cjs",
+    "admin:bootstrap": "tsx scripts/bootstrap-super-admin.ts",
+    "test:zoho-mail": "tsx --test test/zoho-mail-provider.test.ts"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.15",
@@ -32,22 +33,28 @@
     "bcryptjs": "^2.4.3",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
+    "cookie-parser": "^1.4.7",
     "helmet": "^8.0.0",
     "joi": "^17.13.3",
     "nanoid": "^5.0.9",
+    "otplib": "^12.0.1",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1",
-    "cookie-parser": "^1.4.7",
-    "otplib": "^12.0.1"
+    "rxjs": "^7.8.1"
   },
   "devDependencies": {
     "@nestjs/cli": "^10.4.9",
     "@types/bcryptjs": "^2.4.6",
+    "@types/cookie-parser": "^1.4.8",
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.5",
     "prisma": "^6.2.1",
     "tsx": "^4.19.2",
-    "typescript": "^5.7.2",
-    "@types/cookie-parser": "^1.4.8"
+    "typescript": "^5.7.2"
+  },
+  "allowScripts": {
+    "@prisma/client@6.19.3": true,
+    "@prisma/engines@6.19.3": true,
+    "prisma@6.19.3": true,
+    "esbuild@0.28.2": true
   }
 }

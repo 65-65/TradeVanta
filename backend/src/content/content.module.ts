@@ -4,5 +4,6 @@ import { ContentController } from './content.controller';
 import { PublicPagesController } from './public-pages.controller';
 import { JwtAuthGuard } from '../common/jwt-auth.guard';
 import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
-@Module({ imports: [JwtModule.register({}), SubscriptionsModule], controllers: [ContentController, PublicPagesController], providers: [JwtAuthGuard] })
+import { LegalModule } from '../legal/legal.module';
+@Module({ imports: [JwtModule.register({}), SubscriptionsModule, LegalModule], controllers: [ContentController, PublicPagesController], providers: [JwtAuthGuard] })
 export class ContentModule {}

@@ -1,0 +1,19 @@
+import { Module } from '@nestjs/common';
+import { JwtModule } from '@nestjs/jwt';
+import { JwtAuthGuard } from '../common/jwt-auth.guard';
+import { LegalController } from './legal.controller';
+import { LegalService } from './legal.service';
+import { LegalAcceptanceGuard, RiskDisclosureGuard } from './legal.guards';
+
+@Module({
+  imports: [JwtModule.register({})],
+  controllers: [LegalController],
+  providers: [
+    LegalService,
+    JwtAuthGuard,
+    LegalAcceptanceGuard,
+    RiskDisclosureGuard,
+  ],
+  exports: [LegalService, LegalAcceptanceGuard, RiskDisclosureGuard],
+})
+export class LegalModule {}
