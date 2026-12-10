@@ -6,6 +6,7 @@ async function main() {
     ['admin.dashboard.read','View the admin dashboard'],
     ['admin.subscribers.read','View subscriber records'],
     ['admin.audit.read','View audit events'],
+    ['admin.legal.manage','Create, review, publish and withdraw legal documents'],
     ['admin.subscribers.manage','Manage subscriber lifecycle'],
     ['admin.billing.manage','Manage plans and billing'],
     ['admin.academy.manage','Manage academy content'],

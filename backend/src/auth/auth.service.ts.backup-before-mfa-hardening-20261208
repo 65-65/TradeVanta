@@ -1,0 +1,131 @@
+import { ConflictException, Injectable, UnauthorizedException, BadRequestException, ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+import { createHash, randomBytes, createCipheriv, createDecipheriv } from 'crypto';
+import * as bcrypt from 'bcryptjs';
+import { authenticator } from 'otplib';
+import { PrismaService } from '../common/prisma.service';
+import { LoginDto, RegisterDto } from './dto';
+
+@Injectable()
+export class AuthService {
+  constructor(private prisma: PrismaService, private jwt: JwtService, private config: ConfigService) {}
+  private hashToken(token: string) { return createHash('sha256').update(token).digest('hex'); }
+  private encryptionKey() { const key=this.config.getOrThrow<string>('MFA_ENCRYPTION_KEY'); if(!/^[a-f0-9]{64}$/i.test(key)) throw new Error('MFA_ENCRYPTION_KEY must be 32 bytes encoded as 64 hex characters'); return Buffer.from(key,'hex'); }
+  private encrypt(value:string) { const iv=randomBytes(12); const cipher=createCipheriv('aes-256-gcm',this.encryptionKey(),iv); const data=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]); return [iv.toString('hex'),cipher.getAuthTag().toString('hex'),data.toString('hex')].join(':'); }
+  private decrypt(value:string) { const [iv,tag,data]=value.split(':'); const decipher=createDecipheriv('aes-256-gcm',this.encryptionKey(),Buffer.from(iv,'hex')); decipher.setAuthTag(Buffer.from(tag,'hex')); return Buffer.concat([decipher.update(Buffer.from(data,'hex')),decipher.final()]).toString('utf8'); }
+  private async issueToken(userId: string, purpose: 'EMAIL_VERIFICATION'|'PASSWORD_RESET') {
+    const raw = randomBytes(32).toString('hex');
+    await this.prisma.authToken.create({
+      data: {
+        userId,
+        purpose,
+        tokenHash: this.hashToken(raw),
+        expiresAt: new Date(Date.now() + (purpose === 'EMAIL_VERIFICATION' ? 24 : 1) * 3600000),
+      },
+    });
+    const url = `${this.config.get('APP_WEB_URL') ?? 'http://localhost:3000'}/auth/${purpose === 'EMAIL_VERIFICATION' ? 'verify' : 'reset-password'}?token=${raw}`;
+    if (this.config.get('NODE_ENV') !== 'production' && this.config.get('MAIL_MODE') === 'console') {
+      console.info(`[DEV EMAIL: ${purpose}] ${url}`);
+    }
+    return { delivery: 'queued', message: 'If the address is eligible, an email will be sent.' };
+  }
+
+  async register(dto:RegisterDto, meta:any={}) {
+    const now = new Date();
+    const currentTerms = await this.prisma.legalDocument.findFirst({
+      where: {
+        type: 'TERMS_OF_SERVICE',
+        status: 'PUBLISHED',
+        OR: [{ effectiveAt: null }, { effectiveAt: { lte: now } }],
+      },
+      orderBy: [{ effectiveAt: 'desc' }, { publishedAt: 'desc' }, { createdAt: 'desc' }],
+    });
+
+    if (!currentTerms) {
+      throw new ServiceUnavailableException({
+        code: 'LEGAL_DOCUMENT_UNAVAILABLE',
+        message: 'Registration is temporarily unavailable because the current Terms of Service have not been published.',
+      });
+    }
+
+    if (dto.termsDocumentId !== currentTerms.id) {
+      throw new ConflictException({
+        code: 'TERMS_VERSION_MISMATCH',
+        message: 'Please review and accept the current Terms of Service before registering.',
+        currentTerms: {
+          id: currentTerms.id,
+          version: currentTerms.version,
+          title: currentTerms.title,
+        },
+      });
+    }
+
+    const email = dto.email.trim().toLowerCase();
+    if (await this.prisma.user.findUnique({ where: { email } })) {
+      throw new ConflictException('An account with this email already exists');
+    }
+
+    const passwordHash = await bcrypt.hash(dto.password, 12);
+    const role = await this.prisma.role.upsert({
+      where: { key: 'SUBSCRIBER' },
+      update: {},
+      create: { key: 'SUBSCRIBER', name: 'Subscriber' },
+    });
+    const plan = await this.prisma.plan.findUnique({ where: { code: 'TRIAL' } });
+    const end = plan?.trialDays ? new Date(Date.now() + plan.trialDays * 86400000) : null;
+
+    const user = await this.prisma.$transaction(async (tx) => tx.user.create({
+      data: {
+        email,
+        passwordHash,
+        firstName: dto.firstName,
+        lastName: dto.lastName,
+        roles: { create: { roleId: role.id } },
+        legalAcceptances: {
+          create: {
+            documentId: currentTerms.id,
+            ipAddress: meta.ipAddress,
+            userAgent: meta.userAgent,
+          },
+        },
+        ...(plan ? {
+          subscriptions: {
+            create: {
+              planId: plan.id,
+              status: 'TRIALING',
+              trialEndsAt: end,
+              currentPeriodStart: new Date(),
+              currentPeriodEnd: end,
+            },
+          },
+        } : {}),
+      },
+    }));
+
+    await this.issueToken(user.id, 'EMAIL_VERIFICATION');
+    await this.audit(user.id, 'AUTH_REGISTER', 'USER', user.id);
+    return {
+      id: user.id,
+      email: user.email,
+      status: user.status,
+      message: 'Registration received. Verify your email to activate the account.',
+    };
+  }
+
+  async verifyEmail(raw:string) { const t=await this.prisma.authToken.findFirst({where:{tokenHash:this.hashToken(raw),purpose:'EMAIL_VERIFICATION',consumedAt:null,expiresAt:{gt:new Date()}}}); if(!t) throw new BadRequestException('Verification link is invalid or expired'); await this.prisma.$transaction([this.prisma.authToken.update({where:{id:t.id},data:{consumedAt:new Date()}}),this.prisma.user.update({where:{id:t.userId},data:{status:'ACTIVE',emailVerifiedAt:new Date()}})]); return {verified:true,message:'Email verified. You can now sign in.'}; }
+  async resendVerification(email:string) { const u=await this.prisma.user.findUnique({where:{email:email.trim().toLowerCase()}}); if(u&&!u.emailVerifiedAt&&u.status==='PENDING_VERIFICATION') await this.issueToken(u.id,'EMAIL_VERIFICATION'); return {message:'If the account requires verification, a new link will be sent.'}; }
+  private async issueSession(user:any, meta:any={}) { const raw=randomBytes(48).toString('base64url'); const days=Number(this.config.get('REFRESH_TOKEN_TTL_DAYS')??30); const session=await this.prisma.authSession.create({data:{userId:user.id,tokenHash:this.hashToken(raw),expiresAt:new Date(Date.now()+days*86400000),userAgent:meta.userAgent,ipAddress:meta.ipAddress}}); const roles=user.roles.map((r:any)=>r.role.key); const accessToken=await this.jwt.signAsync({sub:user.id,email:user.email,roles,sid:session.id},{secret:this.config.getOrThrow('JWT_ACCESS_SECRET'),expiresIn:this.config.get('JWT_ACCESS_TTL')??'15m'}); return {accessToken,refreshToken:raw,sessionId:session.id,roles}; }
+  async login(dto:LoginDto,meta:any={}) { const u=await this.prisma.user.findUnique({where:{email:dto.email.trim().toLowerCase()},include:{roles:{include:{role:true}}}}); if(!u) throw new UnauthorizedException('Invalid email or password'); if(u.lockedUntil&&u.lockedUntil>new Date()) throw new ForbiddenException('Account temporarily locked. Try again later.'); if(!(await bcrypt.compare(dto.password,u.passwordHash))){const count=u.failedLoginCount+1; await this.prisma.user.update({where:{id:u.id},data:{failedLoginCount:count,lockedUntil:count>=5?new Date(Date.now()+15*60000):null}}); await this.audit(u.id,'AUTH_LOGIN_FAILED','USER',u.id,'FAILURE'); throw new UnauthorizedException('Invalid email or password');} if(u.status!=='ACTIVE'||!u.emailVerifiedAt) throw new UnauthorizedException('Verify your email before signing in'); if(u.mfaEnabled) { const challenge=randomBytes(32).toString('hex'); await this.prisma.authToken.create({data:{userId:u.id,purpose:'MFA_CHALLENGE',tokenHash:this.hashToken(challenge),expiresAt:new Date(Date.now()+5*60000)}}); return {mfaRequired:true,challengeToken:challenge}; } const issued=await this.issueSession(u,meta); await this.prisma.user.update({where:{id:u.id},data:{lastLoginAt:new Date(),failedLoginCount:0,lockedUntil:null}}); return {mfaRequired:false,accessToken:issued.accessToken,refreshToken:issued.refreshToken,tokenType:'Bearer',expiresIn:this.config.get('JWT_ACCESS_TTL')??'15m',user:{id:u.id,email:u.email,firstName:u.firstName,lastName:u.lastName,roles:issued.roles}}; }
+  async completeMfa(challenge:string,code:string,meta:any={}) { const t=await this.prisma.authToken.findFirst({where:{tokenHash:this.hashToken(challenge),purpose:'MFA_CHALLENGE',consumedAt:null,expiresAt:{gt:new Date()}},include:{user:{include:{roles:{include:{role:true}}}}}}); if(!t||!t.user.mfaSecretEncrypted) throw new UnauthorizedException('MFA challenge invalid or expired'); const secret=this.decrypt(t.user.mfaSecretEncrypted); if(t.user.lockedUntil&&t.user.lockedUntil>new Date())throw new ForbiddenException('MFA temporarily locked. Try again later.'); if(!authenticator.verify({token:code,secret})){const failures=t.user.mfaFailedCount+1;await this.prisma.user.update({where:{id:t.userId},data:{mfaFailedCount:failures,lockedUntil:failures>=5?new Date(Date.now()+15*60000):undefined}}); await this.audit(t.userId,'AUTH_MFA_FAILED','USER',t.userId,'FAILURE'); throw new UnauthorizedException('Invalid authenticator code');} await this.prisma.authToken.update({where:{id:t.id},data:{consumedAt:new Date()}}); const issued=await this.issueSession(t.user,meta); await this.prisma.user.update({where:{id:t.userId},data:{lastLoginAt:new Date(),failedLoginCount:0,lockedUntil:null,mfaFailedCount:0}}); return {mfaRequired:false,accessToken:issued.accessToken,refreshToken:issued.refreshToken,tokenType:'Bearer',expiresIn:this.config.get('JWT_ACCESS_TTL')??'15m',user:{id:t.user.id,email:t.user.email,roles:issued.roles}}; }
+  async refresh(raw:string,meta:any={}) { if(!raw) throw new UnauthorizedException('Refresh session required'); const old=await this.prisma.authSession.findUnique({where:{tokenHash:this.hashToken(raw)},include:{user:{include:{roles:{include:{role:true}}}}}}); if(!old||old.revokedAt||old.expiresAt<=new Date()||old.user.status!=='ACTIVE') throw new UnauthorizedException('Session expired or revoked'); const next=randomBytes(48).toString('base64url'); const expiresAt=new Date(Date.now()+Number(this.config.get('REFRESH_TOKEN_TTL_DAYS')??30)*86400000); const updated=await this.prisma.authSession.updateMany({where:{id:old.id,revokedAt:null},data:{revokedAt:new Date()}}); if(!updated.count) throw new UnauthorizedException('Session already rotated'); const session=await this.prisma.authSession.create({data:{userId:old.userId,tokenHash:this.hashToken(next),expiresAt,userAgent:meta.userAgent,ipAddress:meta.ipAddress}}); const roles=old.user.roles.map((r:any)=>r.role.key); const accessToken=await this.jwt.signAsync({sub:old.userId,email:old.user.email,roles,sid:session.id},{secret:this.config.getOrThrow('JWT_ACCESS_SECRET'),expiresIn:this.config.get('JWT_ACCESS_TTL')??'15m'}); return {accessToken,refreshToken:next,expiresIn:this.config.get('JWT_ACCESS_TTL')??'15m'}; }
+  async logout(raw:string) { if(raw) await this.prisma.authSession.updateMany({where:{tokenHash:this.hashToken(raw),revokedAt:null},data:{revokedAt:new Date()}}); return {loggedOut:true}; }
+  async logoutAll(userId:string) { await this.prisma.authSession.updateMany({where:{userId,revokedAt:null},data:{revokedAt:new Date()}}); await this.audit(userId,'AUTH_LOGOUT_ALL','SESSION',userId); return {revoked:true}; }
+  async setupMfa(userId:string) { const secret=authenticator.generateSecret(); const user=await this.prisma.user.findUniqueOrThrow({where:{id:userId}}); await this.prisma.user.update({where:{id:userId},data:{mfaSecretEncrypted:this.encrypt(secret),mfaEnabled:false}}); return {secret,otpauthUrl:authenticator.keyuri(user.email,'TradeVanta',secret),message:'Store the secret securely, then verify a code to enable MFA.'}; }
+  async verifyMfaSetup(userId:string,code:string) { const u=await this.prisma.user.findUniqueOrThrow({where:{id:userId}}); if(!u.mfaSecretEncrypted||!authenticator.verify({token:code,secret:this.decrypt(u.mfaSecretEncrypted)})) throw new BadRequestException('Invalid authenticator code'); await this.prisma.user.update({where:{id:userId},data:{mfaEnabled:true}}); await this.audit(userId,'MFA_ENABLED','USER',userId); return {enabled:true}; }
+  async disableMfa(userId:string,code:string) { const u=await this.prisma.user.findUniqueOrThrow({where:{id:userId}}); if(!u.mfaEnabled||!u.mfaSecretEncrypted||!authenticator.verify({token:code,secret:this.decrypt(u.mfaSecretEncrypted)})) throw new BadRequestException('MFA verification failed'); await this.prisma.user.update({where:{id:userId},data:{mfaEnabled:false,mfaSecretEncrypted:null}}); await this.prisma.authSession.updateMany({where:{userId,revokedAt:null},data:{revokedAt:new Date()}}); await this.audit(userId,'MFA_DISABLED','USER',userId); return {enabled:false,sessionsRevoked:true}; }
+  async forgotPassword(emailInput:string) { const u=await this.prisma.user.findUnique({where:{email:emailInput.trim().toLowerCase()}}); if(u&&u.status==='ACTIVE') await this.issueToken(u.id,'PASSWORD_RESET'); return {message:'If an active account exists for that email, password reset instructions will be sent.'}; }
+  async resetPassword(raw:string,password:string) { const t=await this.prisma.authToken.findFirst({where:{tokenHash:this.hashToken(raw),purpose:'PASSWORD_RESET',consumedAt:null,expiresAt:{gt:new Date()}}}); if(!t) throw new BadRequestException('Reset link is invalid or expired'); await this.prisma.$transaction([this.prisma.authToken.update({where:{id:t.id},data:{consumedAt:new Date()}}),this.prisma.user.update({where:{id:t.userId},data:{passwordHash:await bcrypt.hash(password,12)}}),this.prisma.authSession.updateMany({where:{userId:t.userId,revokedAt:null},data:{revokedAt:new Date()}})]); return {reset:true,sessionsRevoked:true,message:'Password updated. Sign in with your new password.'}; }
+  async audit(actorUserId:string,action:string,resource:string,resourceId:string,outcome:any='SUCCESS',metadata:any={}) { await this.prisma.auditLog.create({data:{actorUserId,action,resource,resourceId,outcome,metadata}}); }
+  me(userId:string) { return this.prisma.user.findUnique({where:{id:userId},select:{id:true,email:true,firstName:true,lastName:true,status:true,emailVerifiedAt:true,mfaEnabled:true,roles:{include:{role:{select:{key:true,name:true}}}}}}); }
+}

@@ -1,0 +1,204 @@
+import {
+  BadRequestException,
+  Controller,
+  Post,
+  Body,
+  Req,
+  UseGuards,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { createHash, randomBytes } from 'crypto';
+import * as bcrypt from 'bcryptjs';
+import { PrismaService } from '../common/prisma.service';
+import { MailService } from '../mail/mail.service';
+import { JwtAuthGuard } from '../common/jwt-auth.guard';
+import { PermissionsGuard, RequirePermissions } from '../common/permissions.guard';
+import { CurrentUser } from '../common/current-user.decorator';
+
+const STAFF_ROLES = [
+  'PLATFORM_ADMIN',
+  'FINANCE_ADMIN',
+  'SUPPORT_MANAGER',
+  'SUPPORT_AGENT',
+  'MARKETING_ADMIN',
+  'EMAIL_ADMIN',
+  'INTELLIGENCE_ADMIN',
+  'TECHNICAL_ADMIN',
+  'READ_ONLY_ADMIN',
+];
+
+const escapeHtml = (value: string) =>
+  value.replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character]!);
+
+@Controller('admin/staff')
+@UseGuards(JwtAuthGuard, PermissionsGuard)
+export class AdminStaffController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mail: MailService,
+  ) {}
+
+  @Post('invitations')
+  @RequirePermissions('admin.staff.manage')
+  async inviteStaff(
+    @Body() body: any,
+    @CurrentUser() actor: any,
+    @Req() req: any,
+  ) {
+    const email = String(body.email || '').trim().toLowerCase();
+    const firstName = String(body.firstName || '').trim();
+    const lastName = String(body.lastName || '').trim();
+    const roleKey = String(body.roleKey || '').trim().toUpperCase();
+
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      throw new BadRequestException('A valid staff email address is required.');
+    }
+    if (!firstName || !lastName) {
+      throw new BadRequestException('First name and last name are required.');
+    }
+    if (!STAFF_ROLES.includes(roleKey)) {
+      throw new BadRequestException('Select an approved staff role.');
+    }
+
+    const appUrl = process.env.APP_WEB_URL?.replace(/\/+$/, '');
+    if (!appUrl || !process.env.RESEND_API_KEY) {
+      throw new ServiceUnavailableException('Staff invitation email is not configured.');
+    }
+
+    const sender = await this.prisma.mailSender.findFirst({
+      where: { isDefault: true, verifiedAt: { not: null } },
+      select: { id: true },
+    });
+    if (!sender) {
+      throw new ServiceUnavailableException(
+        'A verified default VantaMail sender must be configured before inviting staff.',
+      );
+    }
+
+    const role = await this.prisma.role.findUnique({ where: { key: roleKey } });
+    if (!role) {
+      throw new BadRequestException('The selected staff role does not exist.');
+    }
+
+    if (await this.prisma.user.findUnique({ where: { email }, select: { id: true } })) {
+      throw new BadRequestException(
+        'An account already exists for this email. Existing subscriber accounts cannot be converted through staff invitations.',
+      );
+    }
+
+    const rawToken = randomBytes(32).toString('hex');
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
+    const placeholderPasswordHash = await bcrypt.hash(
+      randomBytes(48).toString('hex'),
+      12,
+    );
+
+    const invitation = await this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          email,
+          firstName,
+          lastName,
+          passwordHash: placeholderPasswordHash,
+          status: 'PENDING_VERIFICATION',
+          emailVerifiedAt: null,
+        },
+      });
+
+      await tx.userRole.create({
+        data: {
+          userId: user.id,
+          roleId: role.id,
+          assignedBy: actor.sub,
+        },
+      });
+
+      const token = await tx.authToken.create({
+        data: {
+          userId: user.id,
+          purpose: 'STAFF_INVITATION',
+          tokenHash,
+          expiresAt,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId: actor.sub,
+          action: 'STAFF_INVITATION_ISSUED',
+          resource: 'USER',
+          resourceId: user.id,
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+          metadata: { email, roleKey, expiresAt: expiresAt.toISOString() },
+        },
+      });
+
+      return { userId: user.id, tokenId: token.id };
+    });
+
+    const invitationUrl =
+      `${appUrl}/admin-portal/accept-invitation?token=${encodeURIComponent(rawToken)}`;
+
+    const safeName = escapeHtml(firstName);
+    const safeRole = escapeHtml(role.name);
+    const html = `
+      <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#172033">
+        <h2>TradeVanta staff invitation</h2>
+        <p>Hello ${safeName},</p>
+        <p>You have been invited to join TradeVanta as <strong>${safeRole}</strong>.</p>
+        <p>Use the secure link below to set your password and activate your staff account.</p>
+        <p><a href="${invitationUrl}">Accept staff invitation</a></p>
+        <p>This single-use link expires in 72 hours. If you were not expecting this invitation, you can ignore this email.</p>
+      </div>`;
+
+    const textBody =
+      `Hello ${firstName},\n\nYou have been invited to join TradeVanta as ${role.name}.\n` +
+      `Accept your invitation and set your password here:\n${invitationUrl}\n\n` +
+      `This single-use link expires in 72 hours.`;
+
+    try {
+      await this.mail.send(
+        email,
+        'Your TradeVanta staff invitation',
+        html,
+        textBody,
+      );
+    } catch {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.authToken.updateMany({
+          where: { id: invitation.tokenId, consumedAt: null },
+          data: { consumedAt: new Date() },
+        });
+        await tx.auditLog.create({
+          data: {
+            actorUserId: actor.sub,
+            action: 'STAFF_INVITATION_DELIVERY_FAILED',
+            resource: 'USER',
+            resourceId: invitation.userId,
+            metadata: { email, roleKey },
+          },
+        });
+      });
+
+      throw new ServiceUnavailableException(
+        'The staff account was not activated because the invitation email could not be delivered. You can issue a new invitation after checking VantaMail.',
+      );
+    }
+
+    return {
+      invited: true,
+      email,
+      role: roleKey,
+      expiresAt,
+      message: 'Staff invitation email sent. The recipient must accept it and set a password before signing in.',
+    };
+  }
+}
