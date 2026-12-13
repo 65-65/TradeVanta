@@ -26,7 +26,7 @@ test('admin page editing is permission protected, validated and audited', () => 
   assert.match(src, /body\.length>30000/);
 });
 test('public footer and admin console expose all five editable pages', () => {
-  const src = read('../TradeVanta_Release_0.3.0_Preview.html');
+  const src = read('../frontend/public/tradevanta/index.html');
   for (const slug of ['about','contact','terms','privacy','risk-disclosure']) assert.ok(src.includes(`tvLoadPublicPage('${slug}')`));
   assert.match(src, /Public Website Pages/);
   assert.match(src, /tvPublicSaveAdminPage/);

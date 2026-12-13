@@ -47,8 +47,32 @@ export class StaffInvitationsController {
     @Body() dto: CreateStaffInvitationDto,
     @CurrentUser() actor: any,
   ) {
-    const email = dto.email.trim().toLowerCase();
+    const personalEmail = dto.personalEmail.trim().toLowerCase();
     const roleKey = dto.roleKey.trim().toUpperCase();
+    const domain = this.config.get<string>('ZOHO_MAIL_DOMAIN')?.trim().toLowerCase();
+
+    if (!domain || !/^[a-z0-9.-]+$/.test(domain)) {
+      throw new ServiceUnavailableException(
+        'The company email domain is not configured correctly.',
+      );
+    }
+
+    const namePart = [dto.firstName, dto.lastName]
+      .filter(Boolean)
+      .join('.')
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '.')
+      .replace(/^\.+|\.+$/g, '') || 'staff';
+
+    let email = `${namePart}@${domain}`;
+    let suffix = 1;
+
+    while (await this.prisma.user.findUnique({ where: { email } })) {
+      suffix += 1;
+      email = `${namePart}${suffix}@${domain}`;
+    }
 
     if (!STAFF_ROLES.includes(roleKey)) {
       throw new BadRequestException('Select an approved staff role. Subscriber and Super Administrator roles cannot be assigned through invitations.');
@@ -59,8 +83,13 @@ export class StaffInvitationsController {
       throw new BadRequestException('The selected staff role does not exist.');
     }
 
-    if (await this.prisma.user.findUnique({ where: { email } })) {
-      throw new ConflictException('An account with this email already exists.');
+    if (await this.prisma.user.findFirst({
+      where: { personalEmail },
+      select: { id: true },
+    })) {
+      throw new ConflictException(
+        'This personal email address is already associated with an account.',
+      );
     }
 
     const rawToken = randomBytes(32).toString('hex');
@@ -72,6 +101,7 @@ export class StaffInvitationsController {
       const created = await tx.user.create({
         data: {
           email,
+          personalEmail,
           passwordHash: placeholderPassword,
           firstName: dto.firstName?.trim() || null,
           lastName: dto.lastName?.trim() || null,
@@ -101,7 +131,12 @@ export class StaffInvitationsController {
           resource: 'USER',
           resourceId: created.id,
           outcome: 'SUCCESS',
-          metadata: { email, roleKey, expiresAt: expiresAt.toISOString() },
+          metadata: {
+            companyEmail: email,
+            personalEmail,
+            roleKey,
+            expiresAt: expiresAt.toISOString(),
+          },
         },
       });
 
@@ -126,15 +161,25 @@ export class StaffInvitationsController {
       })[c] || '');
 
     try {
-      await this.mail.send(
-        email,
+      if (
+        this.config.get('NODE_ENV') !== 'production' &&
+        this.config.get('MAIL_MODE') === 'console'
+      ) {
+        console.info(
+          `[DEV EMAIL: STAFF_INVITATION] to=${personalEmail} url=${invitationUrl} expiresIn=72h`,
+        );
+      } else {
+        await this.mail.send(
+        personalEmail,
         'Your TradeVanta staff invitation',
         `<p>Hello ${safeName},</p>
          <p>You have been invited to join the TradeVanta administrator team as <strong>${role.name}</strong>.</p>
+         <p>Your assigned company email address will be <strong>${email}</strong>.</p>
          <p><a href="${invitationUrl}">Accept your staff invitation</a></p>
          <p>This link expires in 72 hours and can only be used once. If you were not expecting this invitation, you can ignore this email.</p>`,
         `Hello ${dto.firstName || 'there'},\n\nYou have been invited to join TradeVanta as ${role.name}.\n\nAccept your invitation: ${invitationUrl}\n\nThis link expires in 72 hours and can only be used once.`,
-      );
+        );
+      }
     } catch {
       await this.prisma.$transaction([
         this.prisma.authToken.updateMany({
@@ -161,9 +206,14 @@ export class StaffInvitationsController {
       invited: true,
       staffUserId: user.id,
       email,
+      personalEmail,
       role: roleKey,
       expiresAt,
-      message: 'Staff invitation email sent.',
+      message:
+        this.config.get('NODE_ENV') !== 'production' &&
+        this.config.get('MAIL_MODE') === 'console'
+          ? 'Development invitation link written to the backend console.'
+          : 'Staff invitation email sent.',
     };
   }
 
@@ -179,6 +229,12 @@ export class StaffInvitationsController {
 
     if (!user) {
       throw new ConflictException('Staff account not found.');
+    }
+
+    if (!user.personalEmail) {
+      throw new BadRequestException(
+        'This staff account has no personal email address for invitation delivery.',
+      );
     }
 
     const roleKeys = user.roles.map((item) => item.role.key);
@@ -200,14 +256,20 @@ export class StaffInvitationsController {
       );
     }
 
-    const sender = await this.prisma.mailSender.findFirst({
-      where: { isDefault: true, verifiedAt: { not: null } },
-      select: { id: true },
-    });
-    if (!sender || !process.env.RESEND_API_KEY) {
-      throw new ServiceUnavailableException(
-        'A verified default VantaMail sender and email provider configuration are required.',
-      );
+    const devConsoleMail =
+      this.config.get('NODE_ENV') !== 'production' &&
+      this.config.get('MAIL_MODE') === 'console';
+
+    if (!devConsoleMail) {
+      const sender = await this.prisma.mailSender.findFirst({
+        where: { isDefault: true, verifiedAt: { not: null } },
+        select: { id: true },
+      });
+      if (!sender || !process.env.RESEND_API_KEY) {
+        throw new ServiceUnavailableException(
+          'A verified default VantaMail sender and email provider configuration are required.',
+        );
+      }
     }
 
     const rawToken = randomBytes(32).toString('hex');
@@ -240,7 +302,12 @@ export class StaffInvitationsController {
           resource: 'USER',
           resourceId: userId,
           outcome: 'SUCCESS',
-          metadata: { email: user.email, roleKeys, expiresAt: expiresAt.toISOString() },
+          metadata: {
+            companyEmail: user.email,
+            personalEmail: user.personalEmail,
+            roleKeys,
+            expiresAt: expiresAt.toISOString(),
+          },
         },
       });
 
@@ -256,15 +323,22 @@ export class StaffInvitationsController {
     })[c] || '');
 
     try {
-      await this.mail.send(
-        user.email,
+      if (devConsoleMail) {
+        console.info(
+          `[DEV EMAIL: STAFF_INVITATION_RESENT] to=${user.personalEmail} url=${invitationUrl} expiresIn=72h`,
+        );
+      } else {
+        await this.mail.send(
+        user.personalEmail,
         'Your new TradeVanta staff invitation',
         `<p>Hello ${safeName},</p>
          <p>Your TradeVanta staff invitation has been renewed.</p>
+         <p>Your assigned company email address is <strong>${user.email}</strong>.</p>
          <p><a href="${invitationUrl}">Accept your staff invitation</a></p>
          <p>This single-use link expires in 72 hours. Any previous invitation link is no longer valid.</p>`,
         `Hello ${firstName},\n\nYour TradeVanta staff invitation has been renewed.\nAccept it here: ${invitationUrl}\n\nThis single-use link expires in 72 hours.`,
-      );
+        );
+      }
     } catch {
       await this.prisma.$transaction([
         this.prisma.authToken.updateMany({
@@ -278,7 +352,11 @@ export class StaffInvitationsController {
             resource: 'USER',
             resourceId: userId,
             outcome: 'FAILURE',
-            metadata: { email: user.email, roleKeys },
+            metadata: {
+              companyEmail: user.email,
+              personalEmail: user.personalEmail,
+              roleKeys,
+            },
           },
         }),
       ]);
@@ -292,6 +370,7 @@ export class StaffInvitationsController {
       resent: true,
       staffUserId: userId,
       email: user.email,
+      personalEmail: user.personalEmail,
       expiresAt,
       message: 'A new staff invitation email was sent. Previous invitation links are invalid.',
     };

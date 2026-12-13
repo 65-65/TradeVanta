@@ -117,64 +117,88 @@ enum PrivacyConsentPurpose {
   THIRD_PARTY_SHARING
 }
 
+enum RiskAlertType {
+  DAILY_LOSS_PERCENT
+  DAILY_LOSS_AMOUNT
+  TRADE_RISK
+  OPEN_RISK
+  CONCURRENT_TRADES
+  DRAWDOWN
+  MISSING_STOP_LOSS
+}
+
+enum RiskAlertSeverity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+enum RiskAlertStatus {
+  ACTIVE
+  ACKNOWLEDGED
+  RESOLVED
+}
+
 model User {
-  id                    String                  @id @default(cuid())
-  email                 String                  @unique
-  passwordHash          String
-  firstName             String?
-  lastName              String?
-  phone                 String?
-  countryCode           String?                 @default("KE")
-  personalEmail         String?
+  id                      String                  @id @default(cuid())
+  email                   String                  @unique
+  passwordHash            String
+  firstName               String?
+  lastName                String?
+  phone                   String?
+  countryCode             String?                 @default("KE")
+  personalEmail           String?
   personalEmailVerifiedAt DateTime?
-  status                UserStatus              @default(PENDING_VERIFICATION)
-  emailVerifiedAt       DateTime?
-  emailMarketingConsent Boolean                 @default(false)
-  emailUnsubscribedAt   DateTime?
-  lastLoginAt           DateTime?
-  failedLoginCount      Int                     @default(0)
-  lockedUntil           DateTime?
-  mfaEnabled            Boolean                 @default(false)
-  mfaSecretEncrypted    String?
-  mfaFailedCount        Int                     @default(0)
-  mustChangePassword    Boolean                 @default(false)
-  createdAt             DateTime                @default(now())
-  updatedAt             DateTime                @updatedAt
-  roles                 UserRole[]
-  tokens                AuthToken[]
-  sessions              AuthSession[]
-  refunds               RefundRequest[]         @relation("RefundRequester")
-  reviewedRefunds       RefundRequest[]         @relation("RefundReviewer")
-  subscriptions         Subscription[]
-  notebookEntries       NotebookEntry[]
-  journalEntries        JournalEntry[]
-  lessonProgress        LessonProgress[]
-  payments              Payment[]
-  auditEvents           AuditLog[]              @relation("ActorAuditEvents")
-  mailRecipients        MailCampaignRecipient[]
-  legalAcceptances      LegalAcceptance[]
-  privacyConsents       PrivacyConsent[]
-  staffMailbox          StaffMailbox?
+  status                  UserStatus              @default(PENDING_VERIFICATION)
+  emailVerifiedAt         DateTime?
+  emailMarketingConsent   Boolean                 @default(false)
+  emailUnsubscribedAt     DateTime?
+  lastLoginAt             DateTime?
+  failedLoginCount        Int                     @default(0)
+  lockedUntil             DateTime?
+  mfaEnabled              Boolean                 @default(false)
+  mfaSecretEncrypted      String?
+  mfaFailedCount          Int                     @default(0)
+  mustChangePassword      Boolean                 @default(false)
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
+  roles                   UserRole[]
+  tokens                  AuthToken[]
+  sessions                AuthSession[]
+  refunds                 RefundRequest[]         @relation("RefundRequester")
+  reviewedRefunds         RefundRequest[]         @relation("RefundReviewer")
+  subscriptions           Subscription[]
+  notebookEntries         NotebookEntry[]
+  journalEntries          JournalEntry[]
+  lessonProgress          LessonProgress[]
+  payments                Payment[]
+  auditEvents             AuditLog[]              @relation("ActorAuditEvents")
+  mailRecipients          MailCampaignRecipient[]
+  legalAcceptances        LegalAcceptance[]
+  privacyConsents         PrivacyConsent[]
+  staffMailbox            StaffMailbox?
+  riskProfile             RiskProfile?
+  riskAlertPreference     RiskAlertPreference?
 
   @@index([status, createdAt])
 }
 
 model StaffMailbox {
-  id            String    @id @default(cuid())
-  userId        String    @unique
-  provider      String    @default("DEMO")
-  externalId    String?
-  accountId     String?
-  email         String    @unique
-  domain        String
-  status        String    @default("PENDING")
-  isDemo        Boolean   @default(true)
+  id              String    @id @default(cuid())
+  userId          String    @unique
+  provider        String    @default("DEMO")
+  externalId      String?
+  accountId       String?
+  email           String    @unique
+  domain          String
+  status          String    @default("PENDING")
+  isDemo          Boolean   @default(true)
   emailVerifiedAt DateTime?
-  provisionedAt DateTime?
-  lastSyncedAt  DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provisionedAt   DateTime?
+  lastSyncedAt    DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([provider, status])
 }
@@ -891,4 +915,161 @@ model PrivacyConsent {
   user          User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, purpose, capturedAt])
+}
+
+model RiskProfile {
+  id                  String               @id @default(cuid())
+  userId              String               @unique
+  currency            String               @default("USD")
+  timezone            String               @default("UTC")
+  maxRiskPerTrade     Decimal?             @db.Decimal(10, 4)
+  maxDailyLossPercent Decimal?             @db.Decimal(10, 4)
+  maxDailyLossAmount  Decimal?             @db.Decimal(20, 8)
+  maxOpenRiskPercent  Decimal?             @db.Decimal(10, 4)
+  maxConcurrentTrades Int?
+  maxDrawdownPercent  Decimal?             @db.Decimal(10, 4)
+  stopLossRequired    Boolean              @default(false)
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  user                User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessions            RiskProfileSession[]
+  alerts              RiskAlert[]
+  accounts            RiskAccount[]
+
+  @@index([currency])
+}
+
+model RiskAlertPreference {
+  id                      String   @id @default(cuid())
+  userId                  String   @unique
+  dailyLossEnabled        Boolean  @default(true)
+  tradeRiskEnabled        Boolean  @default(true)
+  openRiskEnabled         Boolean  @default(true)
+  concurrentTradesEnabled Boolean  @default(true)
+  drawdownEnabled         Boolean  @default(true)
+  missingStopLossEnabled  Boolean  @default(true)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+  user                    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model TradingSession {
+  id          String               @id @default(cuid())
+  sessionKey  String               @unique
+  name        String
+  timezone    String
+  openMinute  Int
+  closeMinute Int
+  weekdays    Int[]                @default([1, 2, 3, 4, 5])
+  isActive    Boolean              @default(true)
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  profiles    RiskProfileSession[]
+
+  @@index([isActive, sessionKey])
+}
+
+model RiskProfileSession {
+  id        String         @id @default(cuid())
+  profileId String
+  sessionId String
+  createdAt DateTime       @default(now())
+  profile   RiskProfile    @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  session   TradingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, sessionId])
+  @@index([sessionId])
+}
+
+model RiskAlert {
+  id             String            @id @default(cuid())
+  profileId      String
+  type           RiskAlertType
+  severity       RiskAlertSeverity @default(WARNING)
+  status         RiskAlertStatus   @default(ACTIVE)
+  observedValue  Decimal?          @db.Decimal(20, 8)
+  thresholdValue Decimal?          @db.Decimal(20, 8)
+  currency       String?
+  message        String            @db.Text
+  fingerprint    String?
+  triggeredAt    DateTime          @default(now())
+  acknowledgedAt DateTime?
+  resolvedAt     DateTime?
+  createdAt      DateTime          @default(now())
+  profile        RiskProfile       @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, fingerprint])
+  @@index([profileId, status, triggeredAt])
+  @@index([type, triggeredAt])
+}
+
+model RiskAccount {
+  id             String                @id @default(cuid())
+  profileId      String
+  name           String
+  accountType    String                @default("MANUAL")
+  currency       String                @default("USD")
+  initialBalance Decimal?              @db.Decimal(20, 8)
+  isActive       Boolean               @default(true)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  profile        RiskProfile           @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  trades         RiskTrade[]
+  snapshots      RiskAccountSnapshot[]
+  dailyBaselines RiskDailyBaseline[]
+
+  @@index([profileId, isActive])
+  @@index([currency])
+}
+
+model RiskTrade {
+  id          String      @id @default(cuid())
+  accountId   String
+  instrument  String
+  direction   String
+  quantity    Decimal     @db.Decimal(24, 8)
+  entryPrice  Decimal     @db.Decimal(24, 10)
+  stopLoss    Decimal?    @db.Decimal(24, 10)
+  exitPrice   Decimal?    @db.Decimal(24, 10)
+  realizedPnl Decimal?    @db.Decimal(20, 8)
+  currency    String      @default("USD")
+  status      String      @default("OPEN")
+  openedAt    DateTime
+  closedAt    DateTime?
+  notes       String?     @db.Text
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  account     RiskAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, status, openedAt])
+  @@index([accountId, closedAt])
+  @@index([instrument, openedAt])
+}
+
+model RiskAccountSnapshot {
+  id         String      @id @default(cuid())
+  accountId  String
+  balance    Decimal     @db.Decimal(20, 8)
+  equity     Decimal     @db.Decimal(20, 8)
+  currency   String      @default("USD")
+  source     String      @default("MANUAL")
+  capturedAt DateTime    @default(now())
+  createdAt  DateTime    @default(now())
+  account    RiskAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, capturedAt])
+  @@index([accountId, source, capturedAt])
+}
+
+model RiskDailyBaseline {
+  id          String      @id @default(cuid())
+  accountId   String
+  tradingDate String      @db.VarChar(10)
+  balance     Decimal     @db.Decimal(20, 8)
+  currency    String
+  capturedAt  DateTime
+  createdAt   DateTime    @default(now())
+  account     RiskAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, tradingDate])
 }

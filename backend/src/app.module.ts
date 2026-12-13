@@ -13,6 +13,7 @@ import { AutomationModule } from './automation/automation.module';
 import { IntelligenceModule } from './intelligence/intelligence.module';
 import { BrokersModule } from './brokers/brokers.module';
 import { LegalModule } from './legal/legal.module';
+import { RiskModule } from './risk/risk.module';
 
 @Module({
   imports: [
@@ -32,7 +33,7 @@ import { LegalModule } from './legal/legal.module';
       ZOHO_ACCOUNTS_BASE_URL: Joi.string().uri().optional(), PUBLIC_APP_URL: Joi.string().uri().optional(), PUBLIC_API_URL: Joi.string().uri().optional(), MAIL_UNSUBSCRIBE_SECRET: Joi.string().min(32).optional(), BROKER_CREDENTIALS_KEY: Joi.string().pattern(/^[a-fA-F0-9]{64}$/).optional(), AUTOMATION_POLL_MS: Joi.number().integer().min(5000).default(15000),
       REFRESH_TOKEN_TTL_DAYS: Joi.number().integer().min(1).max(90).default(30),
     }) }),
-    PrismaModule, AuthModule, AdminModule, SubscriptionsModule, ContentModule, BillingModule, MailModule, AutomationModule, IntelligenceModule, BrokersModule, LegalModule,
+    PrismaModule, AuthModule, AdminModule, SubscriptionsModule, ContentModule, BillingModule, MailModule, AutomationModule, IntelligenceModule, BrokersModule, LegalModule, RiskModule,
   ],
   controllers: [HealthController],
 })

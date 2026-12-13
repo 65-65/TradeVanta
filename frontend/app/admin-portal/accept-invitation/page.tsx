@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-type Stage = 'password' | 'verify';
+type Stage = 'password' | 'verify' | 'company' | 'company-verify';
 
 export default function AcceptStaffInvitationPage() {
   const [token, setToken] = useState('');
@@ -12,6 +12,9 @@ export default function AcceptStaffInvitationPage() {
   const [code, setCode] = useState('');
   const [challengeId, setChallengeId] = useState('');
   const [maskedEmail, setMaskedEmail] = useState('');
+  const [continuationToken, setContinuationToken] = useState('');
+  const [companyChallengeId, setCompanyChallengeId] = useState('');
+  const [companyMaskedEmail, setCompanyMaskedEmail] = useState('');
   const [stage, setStage] = useState<Stage>('password');
   const [message, setMessage] = useState('Opening your secure staff invitation...');
   const [ready, setReady] = useState(false);
@@ -145,13 +148,137 @@ export default function AcceptStaffInvitationPage() {
       });
       const data = await readResponse(response);
 
+      if (!data.continuationToken) {
+        throw new Error('Personal email verified, but the secure continuation session was not returned. Contact your administrator.');
+      }
+
+      setContinuationToken(data.continuationToken);
+      setChallengeId('');
+      setCode('');
+      setStage('company');
+      setMessage('Personal email verified. Preparing your TradeVanta company mailbox...');
+
+      try {
+        const companyResponse = await fetch(`${apiBase}/auth/staff-invitations/company-email/start`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ continuationToken: data.continuationToken }),
+        });
+        const companyData = await readResponse(companyResponse);
+
+        setCompanyChallengeId(companyData.challengeId || '');
+        setCompanyMaskedEmail(companyData.maskedEmail || '');
+        setStage('company-verify');
+        setMessage(companyData.message || 'A verification code has been sent to your TradeVanta company mailbox.');
+      } catch (companyError) {
+        setStage('company');
+        setMessage(companyError instanceof Error
+          ? companyError.message
+          : 'Company mailbox setup is not currently available. Your staff account remains pending.');
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Unable to verify this code. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function startCompanyVerification() {
+    const apiBase = getApiBase();
+    if (!apiBase || !continuationToken) {
+      setMessage('The secure verification session is unavailable. Contact your TradeVanta administrator.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const response = await fetch(`${apiBase}/auth/staff-invitations/company-email/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ continuationToken }),
+      });
+      const data = await readResponse(response);
+
+      setCompanyChallengeId(data.challengeId || '');
+      setCompanyMaskedEmail(data.maskedEmail || '');
+      setCode('');
+      setStage('company-verify');
+      setMessage(data.message || 'A verification code has been sent to your TradeVanta company mailbox.');
+    } catch (error) {
+      setStage('company');
+      setMessage(error instanceof Error ? error.message : 'Company mailbox setup is not currently available. Your staff account remains pending.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitCompanyCode(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!/^\d{6}$/.test(code)) {
+      setMessage('Enter the six-digit code sent to your TradeVanta company mailbox.');
+      return;
+    }
+
+    const apiBase = getApiBase();
+    if (!apiBase || !continuationToken || !companyChallengeId) {
+      setMessage('The company-email verification session is unavailable. Please retry mailbox setup or contact your administrator.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const response = await fetch(`${apiBase}/auth/staff-invitations/company-email/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          continuationToken,
+          challengeId: companyChallengeId,
+          code,
+        }),
+      });
+      const data = await readResponse(response);
+
       setSuccess(true);
       setReady(false);
       setCode('');
-      setChallengeId('');
-      setMessage(data.message || 'Your personal email is verified and your staff account is active. You can now sign in.');
+      setContinuationToken('');
+      setCompanyChallengeId('');
+      setMessage(data.message || 'Your company email is verified and your staff account is active. You can now sign in.');
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Unable to verify this code. Please try again.');
+      setMessage(error instanceof Error ? error.message : 'Unable to verify the company-email code. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendCompanyCode() {
+    const apiBase = getApiBase();
+    if (!apiBase || !continuationToken) {
+      setMessage('The secure verification session is unavailable. Contact your TradeVanta administrator.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const response = await fetch(`${apiBase}/auth/staff-invitations/company-email/resend`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ continuationToken }),
+      });
+      const data = await readResponse(response);
+
+      setCompanyChallengeId(data.challengeId || '');
+      setCompanyMaskedEmail(data.maskedEmail || companyMaskedEmail);
+      setCode('');
+      setStage('company-verify');
+      setMessage(data.message || 'A new company-email verification code has been sent.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Unable to resend the company-email verification code.');
     } finally {
       setBusy(false);
     }
@@ -238,7 +365,13 @@ export default function AcceptStaffInvitationPage() {
         </p>
 
         <h1 style={{ marginTop: 0, textAlign: 'center' }}>
-          {stage === 'password' ? 'Accept Staff Invitation' : 'Verify Personal Email'}
+          {stage === 'password'
+            ? 'Accept Staff Invitation'
+            : stage === 'verify'
+              ? 'Verify Personal Email'
+              : stage === 'company'
+                ? 'Set Up Company Mailbox'
+                : 'Verify Company Email'}
         </h1>
 
         <p role="status" aria-live="polite">{message}</p>
@@ -331,6 +464,63 @@ export default function AcceptStaffInvitationPage() {
               }}
             >
               {busy ? 'Please wait...' : 'Resend verification code'}
+            </button>
+          </form>
+        )}
+
+        {ready && !success && stage === 'company' && (
+          <div>
+            <p style={{ color: '#aab7cc', fontSize: '13px' }}>
+              Your personal email has been verified. Your staff account will remain pending until your TradeVanta company mailbox is provisioned and its inbox is verified.
+            </p>
+            <button
+              type="button"
+              disabled={busy || !continuationToken}
+              onClick={startCompanyVerification}
+              style={buttonStyle}
+            >
+              {busy ? 'Preparing mailbox...' : 'Retry company mailbox setup'}
+            </button>
+          </div>
+        )}
+
+        {ready && !success && stage === 'company-verify' && (
+          <form onSubmit={submitCompanyCode}>
+            <p style={{ color: '#aab7cc', fontSize: '13px' }}>
+              Your company mailbox has been prepared. Sign in to that mailbox and enter the six-digit verification code sent to <strong>{companyMaskedEmail || 'your TradeVanta company email'}</strong>. Your staff account will not be activated until this code is verified.
+            </p>
+
+            <label htmlFor="staff-company-email-code">Company email verification code</label>
+            <input
+              id="staff-company-email-code"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="[0-9]{6}"
+              maxLength={6}
+              required
+              value={code}
+              onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+              style={{ ...inputStyle, textAlign: 'center', letterSpacing: '8px', fontSize: '22px' }}
+            />
+
+            <button type="submit" disabled={busy || !companyChallengeId} style={buttonStyle}>
+              {busy ? 'Verifying...' : 'Verify company email and activate account'}
+            </button>
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={resendCompanyCode}
+              style={{
+                ...buttonStyle,
+                marginTop: '12px',
+                border: '1px solid #34445f',
+                background: 'transparent',
+                color: '#8bb8ff',
+              }}
+            >
+              {busy ? 'Please wait...' : 'Resend company verification code'}
             </button>
           </form>
         )}

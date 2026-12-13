@@ -21,3 +21,30 @@ export class ChangePasswordDto {
   @IsString() @IsNotEmpty() currentPassword!: string;
   @IsString() @MinLength(12) newPassword!: string;
 }
+
+export class StaffCompanyEmailStartDto {
+  @IsString()
+  @IsNotEmpty()
+  continuationToken!: string;
+}
+
+export class StaffCompanyEmailVerifyDto {
+  @IsString()
+  @IsNotEmpty()
+  continuationToken!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  challengeId!: string;
+
+  @IsString()
+  @Length(6, 6)
+  @Matches(/^\d{6}$/)
+  code!: string;
+}
+
+export class StaffCompanyEmailResendDto {
+  @IsString()
+  @IsNotEmpty()
+  continuationToken!: string;
+}

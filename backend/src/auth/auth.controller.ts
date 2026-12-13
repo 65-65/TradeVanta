@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
 import { CurrentUser } from '../common/current-user.decorator';
 import { JwtAuthGuard } from '../common/jwt-auth.guard';
-import { EmailDto, LoginDto, RegisterDto, ResetPasswordDto, TokenDto, MfaCodeDto, MfaLoginDto, StaffEmailCodeDto, StaffEmailCodeResendDto, ChangePasswordDto } from './dto';
+import { EmailDto, LoginDto, RegisterDto, ResetPasswordDto, TokenDto, MfaCodeDto, MfaLoginDto, StaffEmailCodeDto, StaffEmailCodeResendDto, ChangePasswordDto, StaffCompanyEmailStartDto, StaffCompanyEmailVerifyDto, StaffCompanyEmailResendDto } from './dto';
 import { AcceptStaffInvitationDto } from './staff-invitation.dto';
 @Controller('auth')
 export class AuthController {
@@ -31,4 +31,7 @@ export class AuthController {
  @Post('staff-invitations/accept') acceptStaffInvitation(@Body() d:AcceptStaffInvitationDto){return this.auth.acceptStaffInvitation(d.token,d.password,d.personalEmail);}
  @Post('staff-invitations/contact-email/verify') verifyStaffContactEmail(@Body() d:StaffEmailCodeDto){return this.auth.verifyStaffContactEmail(d.challengeId,d.code);}
  @Post('staff-invitations/contact-email/resend') resendStaffContactEmail(@Body() d:StaffEmailCodeResendDto){return this.auth.resendStaffContactEmail(d.challengeId);}
+ @Post('staff-invitations/company-email/start') startStaffCompanyEmailVerification(@Body() d:StaffCompanyEmailStartDto){return this.auth.startStaffCompanyEmailVerification(d.continuationToken);}
+ @Post('staff-invitations/company-email/verify') verifyStaffCompanyEmail(@Body() d:StaffCompanyEmailVerifyDto){return this.auth.verifyStaffCompanyEmail(d.continuationToken,d.challengeId,d.code);}
+ @Post('staff-invitations/company-email/resend') resendStaffCompanyEmailVerification(@Body() d:StaffCompanyEmailResendDto){return this.auth.startStaffCompanyEmailVerification(d.continuationToken);}
 }

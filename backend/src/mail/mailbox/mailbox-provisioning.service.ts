@@ -27,47 +27,124 @@ export class MailboxProvisioningService {
     userId: string,
     input: CreateMailboxInput,
   ): Promise<MailboxResult> {
+    if (this.provider.key !== 'ZOHO') {
+      throw new ServiceUnavailableException(
+        'Real company mailbox provisioning is unavailable. DEMO mode cannot create staff credentials or verify an inbox.',
+      );
+    }
+
+    const email = input.email.trim().toLowerCase();
+    const domain = email.split('@').at(-1) || '';
+
+    if (!email || !domain || !email.includes('@')) {
+      throw new ServiceUnavailableException(
+        'A valid company email address is required.',
+      );
+    }
+
+    const existing = await this.prisma.staffMailbox.findFirst({
+      where: {
+        OR: [{ userId }, { email }],
+      },
+    });
+
+    if (existing) {
+      if (
+        existing.userId !== userId ||
+        existing.email !== email ||
+        existing.provider !== 'ZOHO' ||
+        existing.isDemo ||
+        !existing.externalId
+      ) {
+        throw new ServiceUnavailableException(
+          'A mailbox provisioning record already exists and requires investigation before another provisioning attempt.',
+        );
+      }
+
+      const existingMailbox = await this.provider.getMailbox(
+        existing.externalId,
+      );
+
+      if (
+        !existingMailbox ||
+        existingMailbox.isDemo ||
+        existingMailbox.provider !== 'ZOHO' ||
+        existingMailbox.email.trim().toLowerCase() !== email
+      ) {
+        throw new ServiceUnavailableException(
+          'The existing Zoho mailbox could not be safely confirmed. Manual investigation is required.',
+        );
+      }
+
+      return existingMailbox;
+    }
+
+    // Reserve the unique staff and email records before calling Zoho.
+    // If the provider request times out, this reservation prevents a
+    // retry from accidentally creating a second external mailbox.
+    const reservation = await this.prisma.staffMailbox.create({
+      data: {
+        userId,
+        provider: 'ZOHO',
+        email,
+        domain,
+        status: 'PROVISIONING',
+        isDemo: false,
+      },
+    });
+
     let mailbox: MailboxResult;
 
     try {
       mailbox = await this.provider.createMailbox(input);
     } catch {
+      // Keep the reservation. The provider may have created the mailbox
+      // even if the response was lost or the request timed out.
       throw new ServiceUnavailableException(
-        'Mailbox provisioning is currently unavailable.',
+        'Zoho mailbox provisioning could not be confirmed. The account remains pending and automatic retries are blocked to prevent duplicate mailboxes. Investigate the Zoho organization before retrying.',
       );
     }
 
-    const email = mailbox.email.trim().toLowerCase();
-    const domain = email.split('@').at(-1) || '';
-
-    try {
-      await this.prisma.staffMailbox.create({
-        data: {
-          userId,
-          provider: mailbox.provider,
-          externalId: mailbox.externalId,
-          accountId: mailbox.accountId,
-          email,
-          domain,
-          status: mailbox.status,
-          isDemo: mailbox.isDemo,
-          provisionedAt: new Date(),
-          lastSyncedAt: new Date(),
-        },
-      });
-    } catch {
-      // Avoid leaving an externally provisioned account active without
-      // its corresponding TradeVanta staff-mailbox record.
-      try {
-        await this.provider.suspendMailbox(mailbox.externalId);
-      } catch {
-        // The original persistence failure remains the reported error.
+    if (
+      mailbox.provider !== 'ZOHO' ||
+      mailbox.isDemo ||
+      mailbox.status !== 'ACTIVE' ||
+      mailbox.email.trim().toLowerCase() !== email ||
+      !mailbox.externalId
+    ) {
+      if (mailbox.externalId) {
+        try {
+          await this.provider.suspendMailbox(mailbox.externalId);
+        } catch {
+          // Preserve the original validation failure.
+        }
       }
 
+      await this.prisma.staffMailbox.update({
+        where: { id: reservation.id },
+        data: {
+          status: 'FAILED',
+          externalId: mailbox.externalId || null,
+          accountId: mailbox.accountId || null,
+        },
+      });
+
       throw new ServiceUnavailableException(
-        'The mailbox was created by its provider but could not be linked to the staff account. Please investigate before retrying.',
+        'Zoho did not confirm the expected active company mailbox. Staff activation is blocked pending investigation.',
       );
     }
+
+    await this.prisma.staffMailbox.update({
+      where: { id: reservation.id },
+      data: {
+        externalId: mailbox.externalId,
+        accountId: mailbox.accountId || null,
+        status: mailbox.status,
+        isDemo: false,
+        provisionedAt: new Date(),
+        lastSyncedAt: new Date(),
+      },
+    });
 
     return mailbox;
   }

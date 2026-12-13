@@ -34,7 +34,11 @@ export class JwtAuthGuard implements CanActivate {
 
       const session = await this.prisma.authSession.findUnique({
         where: { id: payload.sid },
-        include: { user: true },
+        include: {
+          user: {
+            include: { roles: { include: { role: true } } },
+          },
+        },
       });
 
       if (
@@ -46,22 +50,19 @@ export class JwtAuthGuard implements CanActivate {
         throw new Error('Session revoked');
       }
 
-      const privileged = (payload.roles ?? []).some((role: string) =>
-        [
-          'SUPER_ADMIN',
-          'PLATFORM_ADMIN',
-          'FINANCE_ADMIN',
-          'SUPPORT_MANAGER',
-          'EMAIL_ADMIN',
-          'INTELLIGENCE_ADMIN',
-          'TECHNICAL_ADMIN',
-          'BROKER_ADMIN',
-        ].includes(role),
+      const roleKeys = session.user.roles.map(
+        (membership: any) => membership.role.key,
       );
+      const superAdmin = roleKeys.includes('SUPER_ADMIN');
+      const privileged = roleKeys.some(
+        (role: string) => role !== 'SUBSCRIBER',
+      );
+
       const route = String(req.route?.path ?? req.path ?? '');
       const mfaBootstrap =
-        route.includes('mfa/setup') || route.includes('mfa/verify-setup');
-      const superAdmin = (payload.roles ?? []).includes('SUPER_ADMIN');
+        superAdmin &&
+        (route.endsWith('mfa/setup') ||
+          route.endsWith('mfa/verify-setup'));
 
       if (
         privileged &&
@@ -84,7 +85,8 @@ export class JwtAuthGuard implements CanActivate {
       if (session.user.mustChangePassword) {
         const requestPath = String(req.originalUrl ?? '').split('?')[0];
         const isPasswordChange =
-          req.method === 'POST' && requestPath.endsWith('/auth/change-password');
+          req.method === 'POST' &&
+          requestPath.endsWith('/auth/change-password');
 
         if (!isPasswordChange) {
           throw new ForbiddenException(

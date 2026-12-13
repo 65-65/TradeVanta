@@ -7,6 +7,7 @@ async function main() {
     ['admin.subscribers.read','View subscriber records'],
     ['admin.audit.read','View audit events'],
     ['admin.legal.manage','Create, review, publish and withdraw legal documents'],
+    ['admin.risk.manage','Manage Risk Guard session catalogue and configuration'],
     ['admin.subscribers.manage','Manage subscriber lifecycle'],
     ['admin.billing.manage','Manage plans and billing'],
     ['admin.academy.manage','Manage academy content'],
