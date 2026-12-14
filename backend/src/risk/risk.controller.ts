@@ -22,6 +22,7 @@ import { UpdateRiskTradeDto } from './dto/update-risk-trade.dto';
 import { CloseRiskTradeDto } from './dto/close-risk-trade.dto';
 import { SetRiskSessionsDto } from './dto/set-risk-sessions.dto';
 import { CreateRiskAccountSnapshotDto } from './dto/create-risk-account-snapshot.dto';
+import { CreateRiskDailyBaselineDto } from './dto/create-risk-daily-baseline.dto';
 
 @Controller('risk')
 @UseGuards(JwtAuthGuard, LegalAcceptanceGuard)
@@ -78,6 +79,39 @@ export class RiskController {
     return this.riskService.updateAccount(user.sub, id, dto);
   }
 
+
+
+  @Post('accounts/:id/suspend')
+  async suspendAccount(
+    @CurrentUser() user: any,
+    @Param('id') id: string,
+  ) {
+    await this.requireRiskEntitlement(user.sub);
+    return this.riskService.suspendAccount(user.sub, id);
+  }
+
+  @Post('accounts/:id/unsuspend')
+  async unsuspendAccount(
+    @CurrentUser() user: any,
+    @Param('id') id: string,
+  ) {
+    await this.requireRiskEntitlement(user.sub);
+    return this.riskService.unsuspendAccount(user.sub, id);
+  }
+
+  @Post('accounts/:id/daily-baselines')
+  async createDailyBaseline(
+    @CurrentUser() user: any,
+    @Param('id') accountId: string,
+    @Body() dto: CreateRiskDailyBaselineDto,
+  ) {
+    await this.requireRiskEntitlement(user.sub);
+    return this.riskService.createDailyBaseline(
+      user.sub,
+      accountId,
+      dto,
+    );
+  }
 
   @Post('accounts/:id/snapshots')
   async createAccountSnapshot(

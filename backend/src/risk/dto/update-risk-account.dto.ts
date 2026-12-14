@@ -1,5 +1,4 @@
 import {
-  IsBoolean,
   IsIn,
   IsNumber,
   Matches,
@@ -27,7 +26,4 @@ export class UpdateRiskAccountDto {
   @Max(999999999999)
   initialBalance?: number;
 
-  @IsOptional()
-  @IsBoolean()
-  isActive?: boolean;
 }
