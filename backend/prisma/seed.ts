@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { seedMailProviderRegistry } from './mail-provider-registry.seed';
 const prisma = new PrismaClient();
 
 async function main() {
@@ -21,10 +22,14 @@ async function main() {
     ['admin.roles.read','View roles and permissions'],['admin.roles.manage','Create roles and manage permissions'],
     ['admin.subscriptions.manage','Manage subscriptions and trials'],['admin.reports.read','View platform reports'],
     ['admin.mail.manage','Manage VantaMail senders and campaigns'],
+    ['admin.mail.providers.read','View VantaMail provider registry and lifecycle'],
+    ['admin.mail.providers.manage','Manage VantaMail provider selection and lifecycle'],
     ['admin.intelligence.manage','Manage news sources and AI models'],['admin.brokers.manage','Manage broker directory, approvals and integrations'],['admin.automation.manage','Manage automated workflows'],
     ['admin.settings.manage','Manage platform settings and integrations'],
   ];
   for (const [key, description] of permissions) await prisma.permission.upsert({ where: { key }, update: { description }, create: { key, description } });
+
+  await seedMailProviderRegistry(prisma);
   const admin = await prisma.role.upsert({ where: { key: 'SUPER_ADMIN' }, update: {}, create: { key: 'SUPER_ADMIN', name: 'Super Administrator' } });
   const subscriber = await prisma.role.upsert({ where: { key: 'SUBSCRIBER' }, update: {}, create: { key: 'SUBSCRIBER', name: 'Subscriber' } });
   const staffRoles = [

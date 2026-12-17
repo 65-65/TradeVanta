@@ -4,9 +4,13 @@ import { JwtAuthGuard } from '../common/jwt-auth.guard';
 import { PermissionsGuard, RequirePermissions } from '../common/permissions.guard';
 import { CurrentUser } from '../common/current-user.decorator';
 import { PUBLIC_PAGE_DEFAULTS } from '../content/public-pages';
+import { MailProviderRegistryService } from '../mail/mailbox/mail-provider-registry.service';
 @Controller('admin') @UseGuards(JwtAuthGuard,PermissionsGuard)
 export class AdminController {
- constructor(private prisma:PrismaService){}
+ constructor(
+  private prisma: PrismaService,
+  private mailProviderRegistry: MailProviderRegistryService,
+ ) {}
 
  @Get('me/access')
  async accessProfile(@CurrentUser() actor:any) {
@@ -167,4 +171,10 @@ export class AdminController {
    return {...value,updatedAt:saved.updatedAt};
  }
 
+
+ @Get('mail/providers')
+ @RequirePermissions('admin.mail.providers.read')
+ listMailProviders() {
+  return this.mailProviderRegistry.listProviders();
+ }
 }

@@ -177,6 +177,8 @@ model User {
   legalAcceptances        LegalAcceptance[]
   privacyConsents         PrivacyConsent[]
   staffMailbox            StaffMailbox?
+  createdMailProviderCredentials MailProviderCredential[] @relation("MailProviderCredentialCreator")
+  createdMailProviderAuthorizationSessions MailProviderAuthorizationSession[] @relation("MailProviderAuthorizationSessionCreator")
   riskProfile             RiskProfile?
   riskAlertPreference     RiskAlertPreference?
 
@@ -1072,4 +1074,72 @@ model RiskDailyBaseline {
   account     RiskAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@unique([accountId, tradingDate])
+}
+
+
+model MailProviderRegistry {
+  id                    String   @id @default(cuid())
+  providerKey           String   @unique
+  displayName           String
+  integrationStatus     String   @default("PLANNED")
+  lifecycleStatus       String   @default("UNCONFIGURED")
+  isDemo                Boolean  @default(false)
+  isSelectable          Boolean  @default(false)
+  capabilities          Json?
+  configurationMetadata Json?
+  selectedAt            DateTime?
+  authorizedAt          DateTime?
+  validatedAt           DateTime?
+  activatedAt           DateTime?
+  suspendedAt           DateTime?
+  lastErrorCode          String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([lifecycleStatus, integrationStatus])
+}
+
+
+model MailProviderCredential {
+  id             String   @id @default(cuid())
+  providerKey    String
+  credentialPurpose String
+  keyVersion     String
+  algorithm      String   @default("AES-256-GCM")
+  ciphertext     String   @db.Text
+  iv             String
+  authTag        String
+  status         String   @default("ACTIVE")
+  expiresAt      DateTime?
+  revokedAt      DateTime?
+  createdBy      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  creator        User?    @relation("MailProviderCredentialCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+
+  @@index([providerKey, credentialPurpose, status])
+  @@index([createdBy, createdAt])
+}
+
+
+model MailProviderAuthorizationSession {
+  id             String   @id @default(cuid())
+  providerKey    String
+  stateHash      String   @unique
+  status         String   @default("PENDING")
+  redirectUri    String?
+  pkceChallenge  String?
+  pkceMethod     String?
+  requestedScopes Json?
+  expiresAt      DateTime
+  consumedAt     DateTime?
+  revokedAt      DateTime?
+  failureCode    String?
+  createdBy      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  creator        User?    @relation("MailProviderAuthorizationSessionCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+
+  @@index([providerKey, status, expiresAt])
+  @@index([createdBy, createdAt])
 }
